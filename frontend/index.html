@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Universal RAG Platform</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">UR</div>
+      <div>
+        <h1>Universal RAG Platform</h1>
+        <p class="subtitle">Modular · Multi-Provider · Grounded Citations</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div id="health-pill" class="health-pill health-loading" title="Status do sistema">
+        <span class="dot"></span>
+        <span id="health-text">Verificando...</span>
+      </div>
+      <a class="btn btn-ghost btn-sm" href="/docs" target="_blank" rel="noopener">API Swagger</a>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- Sidebar: Projetos -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h2>Projetos</h2>
+        <button id="btn-open-project-modal" class="btn btn-primary btn-sm">+ Novo Projeto</button>
+      </div>
+      <p class="sidebar-hint">
+        Cada projeto fixa sua estratégia de chunking e seu modelo de embedding.
+      </p>
+      <ul id="projects-list" class="projects-list"></ul>
+      <div id="projects-empty" class="empty-state hidden">
+        Nenhum projeto criado ainda. Crie o primeiro para começar.
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="documents" role="tab" aria-selected="true">
+          Documentos do Projeto
+        </button>
+        <button class="tab" data-tab="search" role="tab" aria-selected="false">
+          Pesquisa (Sem IA / Com IA)
+        </button>
+      </nav>
+
+      <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+      <!-- TAB 1: Documentos -->
+      <section id="tab-documents" class="tab-panel active">
+        <div id="no-project-selected" class="card empty-panel">
+          <h3>Selecione ou crie um Projeto</h3>
+          <p>
+            Escolha um projeto na barra lateral ou clique em <strong>+ Novo Projeto</strong> para
+            definir a estratégia de chunking e enviar documentos.
+          </p>
+        </div>
+
+        <div id="project-detail-view" class="hidden">
+          <div class="card project-banner">
+            <div class="project-banner-info">
+              <div class="project-title-row">
+                <h2 id="active-project-name"></h2>
+                <span id="active-project-strategy" class="badge badge-accent"></span>
+                <span id="active-project-embedding" class="badge badge-neutral"></span>
+              </div>
+              <p id="active-project-desc" class="muted"></p>
+              <div id="active-project-params" class="param-chips"></div>
+            </div>
+            <div class="project-banner-actions">
+              <button id="btn-delete-project" class="btn btn-danger btn-sm">Excluir Projeto</button>
+            </div>
+          </div>
+
+          <div class="card upload-card">
+            <div class="card-header-row">
+              <h3>Upload de Documentos</h3>
+              <span class="muted small">
+                Formatos: PDF, TXT, MD, DOCX, CSV, JSON, HTML, XLSX
+              </span>
+            </div>
+
+            <div id="embedding-key-row" class="form-row hidden">
+              <label for="upload-embedding-key">
+                API Key de Embeddings (OpenAI — enviada apenas no header, nunca salva):
+              </label>
+              <input
+                id="upload-embedding-key"
+                type="password"
+                autocomplete="off"
+                placeholder="sk-..."
+              />
+            </div>
+
+            <div id="dropzone" class="dropzone" tabindex="0">
+              <input
+                id="file-input"
+                type="file"
+                multiple
+                accept=".pdf,.txt,.md,.docx,.csv,.json,.html,.htm,.xlsx"
+                hidden
+              />
+              <p class="dropzone-title">Arraste arquivos aqui ou clique para selecionar</p>
+              <p class="muted small">
+                Todos os arquivos serão processados com a estratégia de chunking fixa deste projeto.
+              </p>
+            </div>
+            <div id="upload-progress" class="upload-progress hidden"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Documentos Indexados (<span id="docs-count">0</span>)</h3>
+              <button id="btn-refresh-docs" class="btn btn-ghost btn-sm">Atualizar</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Arquivo</th>
+                    <th>Tipo</th>
+                    <th>Status</th>
+                    <th>Chunks</th>
+                    <th>Tamanho</th>
+                    <th class="align-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="documents-tbody"></tbody>
+              </table>
+            </div>
+            <div id="docs-empty" class="empty-state hidden">
+              Nenhum documento enviado para este projeto ainda.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Pesquisa -->
+      <section id="tab-search" class="tab-panel">
+        <div class="card search-controls-card">
+          <div class="search-top-row">
+            <div class="form-group flex-1">
+              <label for="search-project-select">Projeto alvo da pesquisa *</label>
+              <select id="search-project-select"></select>
+            </div>
+            <div class="mode-switch" role="group" aria-label="Modo de pesquisa">
+              <button id="mode-btn-vector" class="mode-btn active" data-mode="vector">
+                Busca Semântica (Sem IA)
+              </button>
+              <button id="mode-btn-rag" class="mode-btn" data-mode="rag">
+                Consulta RAG (Com IA)
+              </button>
+            </div>
+          </div>
+
+          <div id="search-project-meta" class="muted small"></div>
+
+          <form id="search-form" class="search-form">
+            <div class="form-group">
+              <label id="search-query-label" for="search-query-input">Consulta semântica</label>
+              <textarea
+                id="search-query-input"
+                rows="3"
+                required
+                placeholder="Digite sua busca ou pergunta sobre os documentos do projeto selecionado..."
+              ></textarea>
+            </div>
+
+            <div class="grid-4">
+              <div class="form-group">
+                <label for="search-top-k">Top K</label>
+                <input id="search-top-k" type="number" min="1" max="50" value="5" />
+              </div>
+              <div class="form-group">
+                <label for="search-threshold">Threshold (0.0 – 1.0)</label>
+                <input
+                  id="search-threshold"
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  placeholder="Opcional (ex: 0.3)"
+                />
+              </div>
+              <div class="form-group">
+                <label for="search-filter-filetype">Filtrar Tipo</label>
+                <select id="search-filter-filetype">
+                  <option value="">Todos</option>
+                  <option value=".pdf">.pdf</option>
+                  <option value=".txt">.txt</option>
+                  <option value=".md">.md</option>
+                  <option value=".docx">.docx</option>
+                  <option value=".csv">.csv</option>
+                  <option value=".json">.json</option>
+                  <option value=".html">.html</option>
+                  <option value=".xlsx">.xlsx</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="search-embedding-key">Embedding API Key (se OpenAI)</label>
+                <input
+                  id="search-embedding-key"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="Opcional"
+                />
+              </div>
+            </div>
+
+            <!-- Painel LLM (visível apenas no modo RAG) -->
+            <div id="rag-llm-panel" class="llm-panel hidden">
+              <div class="llm-panel-header">
+                <h4>Configuração do Provedor de IA (LLM Gateway)</h4>
+                <div class="llm-panel-actions">
+                  <button type="button" id="btn-fetch-models" class="btn btn-ghost btn-sm">
+                    Listar Modelos
+                  </button>
+                  <button type="button" id="btn-test-llm" class="btn btn-ghost btn-sm">
+                    Testar Conexão
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid-3">
+                <div class="form-group">
+                  <label for="llm-provider">Provedor LLM</label>
+                  <select id="llm-provider"></select>
+                </div>
+                <div class="form-group">
+                  <label for="llm-model">Modelo</label>
+                  <input
+                    id="llm-model"
+                    list="llm-models-datalist"
+                    type="text"
+                    placeholder="ex: gpt-4o-mini, llama3.2, gemini-2.0-flash"
+                  />
+                  <datalist id="llm-models-datalist"></datalist>
+                </div>
+                <div class="form-group">
+                  <label for="llm-api-key">API Key (apenas em memória)</label>
+                  <input
+                    id="llm-api-key"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="Necessária para APIs externas"
+                  />
+                </div>
+              </div>
+
+              <div class="grid-3">
+                <div class="form-group">
+                  <label for="llm-base-url">Base URL (opcional / obrigatória p/ compatível)</label>
+                  <input id="llm-base-url" type="url" placeholder="https://..." />
+                </div>
+                <div class="form-group">
+                  <label for="llm-temperature">Temperatura (0.0 – 2.0)</label>
+                  <input id="llm-temperature" type="number" min="0" max="2" step="0.1" value="0.1" />
+                </div>
+                <div class="form-group">
+                  <label for="llm-max-tokens">Max Tokens (opcional)</label>
+                  <input
+                    id="llm-max-tokens"
+                    type="number"
+                    min="1"
+                    placeholder="Ilimitado (padrão do modelo)"
+                  />
+                </div>
+              </div>
+
+              <div id="llm-test-status" class="inline-status hidden"></div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="btn-run-search" class="btn btn-primary">
+                Executar Busca Semântica
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Resultados -->
+        <div id="search-results-container" class="results-container hidden"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Criar Novo Projeto -->
+  <div id="modal-project" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Criar Novo Projeto</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-project" aria-label="Fechar">
+          ✕
+        </button>
+      </div>
+      <form id="create-project-form" class="modal-body">
+        <div class="form-group">
+          <label for="proj-name">Nome do Projeto *</label>
+          <input id="proj-name" type="text" required maxlength="120" placeholder="ex: Contratos 2026" />
+        </div>
+        <div class="form-group">
+          <label for="proj-desc">Descrição</label>
+          <input id="proj-desc" type="text" maxlength="1000" placeholder="Opcional" />
+        </div>
+
+        <fieldset class="fieldset">
+          <legend>Estratégia de Chunking (Fixa para o Projeto)</legend>
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="proj-strategy">Estratégia *</label>
+              <select id="proj-strategy">
+                <option value="recursive" selected>Recursive Chunking</option>
+                <option value="fixed_size">Fixed Size Chunking</option>
+                <option value="sentence">Sentence Chunking</option>
+                <option value="semantic">Semantic Chunking</option>
+              </select>
+            </div>
+            <div class="form-group" id="group-length-unit">
+              <label for="proj-length-unit">Unidade (Fixed Size)</label>
+              <select id="proj-length-unit">
+                <option value="characters" selected>Caracteres</option>
+                <option value="tokens">Tokens</option>
+              </select>
+            </div>
+            <div class="form-group hidden" id="group-semantic-threshold">
+              <label for="proj-semantic-threshold">Threshold Semântico (0.0 – 1.0)</label>
+              <input
+                id="proj-semantic-threshold"
+                type="number"
+                min="0"
+                max="1"
+                step="0.05"
+                value="0.75"
+              />
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="form-group">
+              <label for="proj-chunk-size">Chunk Size</label>
+              <input id="proj-chunk-size" type="number" min="50" max="32000" value="1000" required />
+            </div>
+            <div class="form-group">
+              <label for="proj-chunk-overlap">Overlap</label>
+              <input id="proj-chunk-overlap" type="number" min="0" max="16000" value="200" required />
+            </div>
+            <div class="form-group">
+              <label for="proj-min-chunk">Min Chunk Size</label>
+              <input id="proj-min-chunk" type="number" min="1" max="16000" value="50" required />
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend>Modelo de Embedding (Fixo para a Coleção)</legend>
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="proj-emb-provider">Provedor de Embedding</label>
+              <select id="proj-emb-provider">
+                <option value="sentence_transformers" selected>Sentence Transformers (Local)</option>
+                <option value="ollama">Ollama (Local)</option>
+                <option value="openai">OpenAI</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="proj-emb-model">Modelo de Embedding</label>
+              <input
+                id="proj-emb-model"
+                type="text"
+                required
+                value="sentence-transformers/all-MiniLM-L6-v2"
+              />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="proj-emb-base-url">Base URL do Embedding (opcional)</label>
+            <input id="proj-emb-base-url" type="url" placeholder="ex: http://localhost:11434" />
+          </div>
+        </fieldset>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-project">
+            Cancelar
+          </button>
+          <button type="submit" class="btn btn-primary">Criar Projeto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Inspeção de Chunks -->
+  <div id="modal-chunks" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="modal-chunks-title">Chunks do Documento</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-chunks" aria-label="Fechar">
+          ✕
+        </button>
+      </div>
+      <div id="modal-chunks-body" class="modal-body chunks-scroll"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

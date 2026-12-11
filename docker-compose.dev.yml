@@ -1,0 +1,16 @@
+services:
+  api:
+    environment:
+      APP_ENV: development
+      APP_DEBUG: "true"
+      LOG_LEVEL: DEBUG
+      LOG_FORMAT: console
+    volumes:
+      - ./app:/app/app
+      - ./frontend:/app/frontend
+      - app_data:/app/data
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  chromadb:
+    ports:
+      - "8001:8000"
